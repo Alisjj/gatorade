@@ -14,7 +14,7 @@ import (
 
 func handlerLogin(s *state, cmd command) error {
 	if len(cmd.args) == 0 {
-		return fmt.Errorf("Login handler expects an argument\n")
+		return fmt.Errorf("usage: gator login <username>")
 	}
 
 	username := cmd.args[0]
@@ -23,7 +23,7 @@ func handlerLogin(s *state, cmd command) error {
 	_, err := s.db.GetUser(ctx, username)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("user '%s' does not exist", username)
+			return fmt.Errorf("user not found: %s", username)
 		}
 		return err
 	}
@@ -32,7 +32,7 @@ func handlerLogin(s *state, cmd command) error {
 		return err
 	}
 
-	fmt.Println("User had been set.")
+	fmt.Println("user has been set")
 
 	return nil
 }
@@ -56,7 +56,7 @@ func handlerUsers(s *state, cmd command) error {
 
 func handlerRegister(s *state, cmd command) error {
 	if len(cmd.args) == 0 {
-		return fmt.Errorf("Register handler expects an argument\n")
+		return fmt.Errorf("usage: gator register <username>")
 	}
 
 	username := cmd.args[0]
@@ -70,7 +70,7 @@ func handlerRegister(s *state, cmd command) error {
 	if err != nil {
 		var pqErr *pq.Error
 		if errors.As(err, &pqErr) {
-			return fmt.Errorf("username '%s' already exists", username)
+			return fmt.Errorf("user already exists: %s", username)
 		}
 		return err
 	}
@@ -79,7 +79,7 @@ func handlerRegister(s *state, cmd command) error {
 		return err
 	}
 
-	fmt.Println("User has been created")
+	fmt.Println("user has been created")
 	fmt.Printf("%+v\n", user)
 
 	return nil
@@ -90,21 +90,23 @@ func handlerReset(s *state, cmd command) error {
 	return s.db.ResetTable(ctx)
 }
 
-func handlerAgg(_ *state, _ command) error {
-	ctx := context.Background()
-	feed, err := fetchFeed(ctx, "https://www.wagslane.dev/index.xml")
-
-	if err != nil {
-		return err
+func handlerAgg(s *state, cmd command) error {
+	if len(cmd.args) == 0 {
+		return fmt.Errorf("usage: gator agg <time_between_reqs>")
 	}
 
-	fmt.Printf("%+v\n", feed)
-	return nil
+	ctx := context.Background()
+	time_between_reqs, _ := time.ParseDuration(cmd.args[0])
+	ticker := time.NewTicker(time_between_reqs)
+
+	for ; ; <-ticker.C {
+		scrapeFeeds(ctx, s)
+	}
 }
 
 func handlerAddFeed(s *state, cmd command, user database.User) error {
 	if len(cmd.args) < 2 {
-		return fmt.Errorf("Register handler expects two arguments.\n")
+		return fmt.Errorf("usage: gator addfeed <name> <url>")
 	}
 
 	ctx := context.Background()
@@ -123,9 +125,9 @@ func handlerAddFeed(s *state, cmd command, user database.User) error {
 	if err != nil {
 		var pqErr *pq.Error
 		if errors.As(err, &pqErr) {
-			return fmt.Errorf("user is already following feed '%s'\n", feed.Name)
+			return fmt.Errorf("already following feed: %s", feed.Name)
 		}
-		return fmt.Errorf("couldn't create feed follow: %w", err)
+		return fmt.Errorf("error following feed: %w", err)
 	}
 
 	fmt.Printf("%+v\n", feed)
@@ -143,7 +145,7 @@ func handlerFeed(s *state, cmd command) error {
 	}
 
 	for _, feed := range feeds {
-		fmt.Printf("%s, %s, %s\n", feed.Name, feed.Url, feed.UserName)
+		fmt.Printf("%s - %s - %s\n", feed.Name, feed.Url, feed.UserName)
 	}
 
 	return nil
@@ -151,7 +153,7 @@ func handlerFeed(s *state, cmd command) error {
 
 func handlerFollow(s *state, cmd command, user database.User) error {
 	if len(cmd.args) == 0 {
-		return fmt.Errorf("follow command expects an argument")
+		return fmt.Errorf("usage: gator follow <url>")
 	}
 
 	url := cmd.args[0]
@@ -160,23 +162,21 @@ func handlerFollow(s *state, cmd command, user database.User) error {
 	created_at := time.Now()
 	updated_at := time.Now()
 
-	fmt.Println(url)
-
 	feed, err := s.db.GetFeed(ctx, url)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("feed does not exist\n")
+			return fmt.Errorf("feed not found")
 		}
-		return fmt.Errorf("couldn't get feed: %w", err)
+		return fmt.Errorf("error fetching feed: %w", err)
 	}
 
 	follow, err := s.db.CreateFeedFollow(ctx, database.CreateFeedFollowParams{ID: uid, UserID: user.ID, CreatedAt: created_at, UpdatedAt: updated_at, FeedID: feed.ID})
 	if err != nil {
 		var pqErr *pq.Error
 		if errors.As(err, &pqErr) {
-			return fmt.Errorf("user is already following feed '%s'\n", feed.Name)
+			return fmt.Errorf("already following feed: %s", feed.Name)
 		}
-		return fmt.Errorf("couldn't create feed follow: %w", err)
+		return fmt.Errorf("error following feed: %w", err)
 	}
 
 	fmt.Printf("%s followed %s\n", follow.UserName, follow.FeedName)
@@ -189,7 +189,7 @@ func handlerFollowing(s *state, cmd command, user database.User) error {
 
 	follows, err := s.db.GetFeedFollowsForUser(ctx, user.ID)
 	if err != nil {
-		return fmt.Errorf("Unable to get follows: %w\n", err)
+		return fmt.Errorf("error listing follows: %w", err)
 	}
 
 	for _, follow := range follows {
@@ -200,7 +200,7 @@ func handlerFollowing(s *state, cmd command, user database.User) error {
 
 func handlerUnfollow(s *state, cmd command, user database.User) error {
 	if len(cmd.args) == 0 {
-		return fmt.Errorf("Unfollow handler expects and argument\n")
+		return fmt.Errorf("usage: gator unfollow <url>")
 	}
 
 	ctx := context.Background()
@@ -208,9 +208,9 @@ func handlerUnfollow(s *state, cmd command, user database.User) error {
 	feed, err := s.db.GetFeed(ctx, url)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("feed does not exist\n")
+			return fmt.Errorf("feed not found")
 		}
-		return fmt.Errorf("couldn't get feed: %w", err)
+		return fmt.Errorf("error fetching feed: %w", err)
 	}
 
 	return s.db.DeleteFeedFollow(ctx, database.DeleteFeedFollowParams{UserID: user.ID, FeedID: feed.ID})

@@ -65,3 +65,17 @@ WHERE feed_follows.user_id = $1;
 DELETE FROM feed_follows
 WHERE user_id = $1
 AND feed_id = $2;
+
+
+-- name: MarkFeedFetched :exec
+UPDATE feeds
+SET 
+    updated_at = NOW(),
+    last_fetched_at = NOW()
+WHERE ID = $1;
+
+-- name: GetNextFeedToFetch :one
+SELECT *
+FROM feeds
+ORDER BY last_fetched_at ASC NULLS FIRST
+LIMIT 1;
