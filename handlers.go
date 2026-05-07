@@ -197,3 +197,21 @@ func handlerFollowing(s *state, cmd command, user database.User) error {
 	}
 	return nil
 }
+
+func handlerUnfollow(s *state, cmd command, user database.User) error {
+	if len(cmd.args) == 0 {
+		return fmt.Errorf("Unfollow handler expects and argument\n")
+	}
+
+	ctx := context.Background()
+	url := cmd.args[0]
+	feed, err := s.db.GetFeed(ctx, url)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("feed does not exist\n")
+		}
+		return fmt.Errorf("couldn't get feed: %w", err)
+	}
+
+	return s.db.DeleteFeedFollow(ctx, database.DeleteFeedFollowParams{UserID: user.ID, FeedID: feed.ID})
+}
