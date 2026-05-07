@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"gator/internal/database"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -215,3 +216,26 @@ func handlerUnfollow(s *state, cmd command, user database.User) error {
 
 	return s.db.DeleteFeedFollow(ctx, database.DeleteFeedFollowParams{UserID: user.ID, FeedID: feed.ID})
 }
+
+func handlerBrowse(s *state, cmd command, user database.User) error {
+	limit := 2
+	if len(cmd.args) > 0 {
+		if specifiedLimit, err := strconv.Atoi(cmd.args[0]); err == nil {
+			limit = specifiedLimit
+		} else {
+			return fmt.Errorf("invalid limit: %w", err)
+		}
+	}
+
+	ctx := context.Background()
+	posts, err := s.db.GetPostsForUser(ctx, database.GetPostsForUserParams{Limit: int32(limit), UserID: user.ID})
+
+	if err != nil {
+		return err
+	}
+
+	fmt.Println(posts)
+
+	return nil
+}
+
